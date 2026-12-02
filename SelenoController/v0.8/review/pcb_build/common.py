@@ -9,7 +9,7 @@ from parse_net import parse, find, val  # noqa: E402
 SCR = os.environ.get('SELENO_SCR', r'C:\Users\alexg\AppData\Local\Temp\claude\z--ASTRA\eb408975-1396-4e9d-95b0-74fe29751b13\scratchpad')
 
 FPDIR = r'C:\Users\alexg\AppData\Local\Programs\KiCad\10.0\share\kicad\footprints'
-PRJ = r'Z:\ASTRA\SelenoController'
+PRJ = r'Z:\ASTRA\SelenoController\v0.8'
 NETLIST = os.path.join(SCR, 'final', 'seleno.net')
 WORK = os.path.join(SCR, 'pcbwork')          # scratch copy of the project used for building / DRC
 

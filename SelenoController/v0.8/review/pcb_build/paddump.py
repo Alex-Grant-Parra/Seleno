@@ -1,6 +1,6 @@
 import pcbnew, os, sys
 FP = r'C:\Users\alexg\AppData\Local\Programs\KiCad\10.0\share\kicad\footprints'
-PRJ = r'Z:\ASTRA\SelenoController'
+PRJ = r'Z:\ASTRA\SelenoController\v0.8'
 mm = pcbnew.ToMM
 for fpid in sys.argv[1:]:
     lib, name = fpid.split(':')

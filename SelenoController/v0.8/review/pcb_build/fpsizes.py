@@ -2,7 +2,7 @@ import pcbnew, sys, re
 sys.path.insert(0, r'C:\Users\alexg\AppData\Local\Temp\claude\z--ASTRA\a7d97d99-9fe0-411d-bfa9-89de7e274382\scratchpad')
 from parse_net import parse, find, val
 FP = r'C:\Users\alexg\AppData\Local\Programs\KiCad\10.0\share\kicad\footprints'
-PRJ = r'Z:\ASTRA\SelenoController'
+PRJ = r'Z:\ASTRA\SelenoController\v0.8'
 def libpath(lib):
     import os
     return os.path.join(PRJ, 'SELENOfootprints.pretty') if lib == 'SELENOfootprints' else os.path.join(FP, lib + '.pretty')

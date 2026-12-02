@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SRC = Path(r"Z:/ASTRA/SelenoController")
+SRC = Path(r"Z:/ASTRA/SelenoController/v0.9")
 KICAD_CLI = r"C:/Users/alexg/AppData/Local/Programs/KiCad/10.0/bin/kicad-cli.exe"
 
 # Missing model -> closest model in the KiCad 10 library (same body size).
