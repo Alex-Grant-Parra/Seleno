@@ -9,12 +9,23 @@ from flask_login import UserMixin, login_required, current_user
 from app.db import db
 from dotenv import load_dotenv  # Import load_dotenv
 from flask import Blueprint, jsonify, current_app
+from sqlalchemy import inspect, text
 from utility.encryption import EncryptedString
 
 # Load environment variables from .env file
 load_dotenv()
 
 # Ensure encryption key is configured (utility.encryption will raise otherwise)
+
+def ensure_language_columns():
+    """Add the email language columns to databases created before they existed."""
+    inspector = inspect(db.engine)
+    tables = inspector.get_table_names()
+    with db.engine.begin() as conn:
+        for table in ('user', 'store_orders'):
+            if table in tables and 'language' not in {c['name'] for c in inspector.get_columns(table)}:
+                conn.execute(text(f'ALTER TABLE "{table}" ADD COLUMN language VARCHAR(8)'))
+
 
 class User(UserMixin, db.Model):
     __tablename__ = "user"
@@ -23,10 +34,15 @@ class User(UserMixin, db.Model):
     # Store encrypted; transparently returns plaintext when accessed
     email = db.Column(EncryptedString(150), unique=True, nullable=False)
     password = db.Column(db.String(200), nullable=False)
-    AccountType = db.Column(db.String(32), nullable=False, default="Standard")  # "Standard", "Administrator", or "Limited"
+    AccountType = db.Column(db.String(32), nullable=False, default="Standard")  # "Standard", "Administrator", "Limited" or "Demo"
     totp_secret = db.Column(EncryptedString(64))
     current_2fa_code = db.Column(EncryptedString(64))
+    # Whether this account is asked for an emailed 2FA code at login.
+    # On by default; switched per account in the DB for now (no UI yet).
+    two_fa_enabled = db.Column(db.Boolean, default=True, server_default='1', nullable=False)
     night_mode = db.Column(db.Boolean, default=False, nullable=False)  # Night mode preference
+    # The language their emails are written in (last chosen on the site)
+    language = db.Column(db.String(8), nullable=True)
     # Persistent enabled flag for quick checks (new column)
     is_enabled_flag = db.Column('is_enabled', db.Boolean, default=True, nullable=False)
     # When the account was created (new column)
@@ -44,7 +60,12 @@ class User(UserMixin, db.Model):
 
     @property
     def is_limited(self):
-        return self.AccountType == "Limited"
+        # Demo accounts are a stricter Limited: every Limited restriction applies to them too
+        return self.AccountType in ("Limited", "Demo")
+
+    @property
+    def is_demo(self):
+        return self.AccountType == "Demo"
 
     @property
     def can_book_sessions(self):
@@ -75,7 +96,9 @@ class User(UserMixin, db.Model):
             raise RuntimeError('SECRET_KEY is not configured')
         return secret
 
-    def get_reset_token(self, expires_sec=1800):
+    RESET_TOKEN_TTL_S = 1800
+
+    def get_reset_token(self, expires_sec=RESET_TOKEN_TTL_S):
         return jwt.encode(
             {'reset_password': self.id, 'pw': self._password_stamp(),
              'exp': datetime.utcnow() + timedelta(seconds=expires_sec)},

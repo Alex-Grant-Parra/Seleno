@@ -474,6 +474,17 @@ body.night-mode .table {
     --bs-table-border-color: var(--line);
 }
 
+/* Bootstrap's light table variants keep a pale background in dark mode, so
+   their cells need dark text rather than the theme's near-white --text. */
+html[data-theme='dark'] .table .table-light > tr > *,
+html[data-theme='dark'] .table tr.table-light > *,
+html[data-theme='dark'] .table tr.table-secondary > *,
+body.night-mode .table .table-light > tr > *,
+body.night-mode .table tr.table-light > *,
+body.night-mode .table tr.table-secondary > * {
+    color: #374151;
+}
+
 html[data-theme='dark'] .alert,
 body.night-mode .alert {
     --bs-alert-bg: var(--bg-soft);
@@ -866,4 +877,10 @@ body.night-mode .modal-content {
 
 .legal-doc code {
     color: var(--accent);
+}
+
+/* Demo account badge (admin users page) */
+.badge.bg-demo {
+    background-color: #6f42c1 !important;
+    color: #fff;
 }

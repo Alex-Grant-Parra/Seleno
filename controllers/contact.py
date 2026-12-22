@@ -13,6 +13,9 @@ import urllib.parse
 import urllib.request
 
 from app.db import db
+from app.i18n import request_language
+from utility import email_content
+from utility.emailer import send_email, send_email_later
 from security.client_ip import client_ip
 from models.contact import ContactMessage
 from models.contact_thread import ContactMessageEntry
@@ -23,6 +26,22 @@ contact_bp = Blueprint('contact', __name__)
 
 ALLOWED_EXTENSIONS = {'.png', '.jpg', '.jpeg', '.log', '.txt', '.fits'}
 ALLOWED_TICKET_STATUSES = {'new', 'in_progress', 'resolved', 'closed'}
+
+
+def _ticket_language(ticket):
+    meta = ticket.meta or {}
+    return email_content.language_of(meta.get('email_language') or meta.get('accept_language'))
+
+
+def _ticket_url(ticket):
+    """The customer's ticket page. Only signed-in customers' tickets have one they can open."""
+    if not ticket.user_id:
+        return None
+    return url_for('contact.support_ticket_detail', message_id=ticket.id, _external=True)
+
+
+def _team_address():
+    return (os.getenv('CONTACT_NOTIFY_EMAIL') or current_app.config.get('MAIL_SUPPORT_SENDER') or '').strip()
 
 
 def _allowed_file(filename: str) -> bool:
@@ -266,6 +285,9 @@ def submit_contact():
     except Exception:
         pass
 
+    # Set after the client's metadata, so a form can't choose it
+    meta['email_language'] = request_language()
+
     # Handle optional file upload 
     file = request.files.get('attachment')
     saved_path, original_filename, upload_error = _store_contact_attachment(file)
@@ -312,19 +334,25 @@ def submit_contact():
 
     # Send confirmation email (best effort)
     try:
-        from utility.emailer import send_email
-        # Prefer user-provided title in subject when available
-        effective_title = (title or message_type or 'Your message')
-        subject = f"We received your message (Ticket #{cm.id}) - {effective_title}"
-        body = (
-            f"Hi,\n\nThanks for contacting us. We've received your message under ticket #{cm.id}.\n"
-            f"Type: {message_type}\nSent at: {cm.created_at} UTC\n\n"
-            "We'll get back to you as soon as possible.\n\n— Telescope Control"
-        )
-        send_email(current_app, 'support', [email], subject, body, reply_to=current_app.config.get('MAIL_SUPPORT_SENDER'))
+        confirmation = email_content.ticket_received(meta['email_language'], cm.id, _ticket_url(cm))
+        send_email(current_app, 'support', [email], confirmation.subject, confirmation.body,
+                   reply_to=current_app.config.get('MAIL_SUPPORT_SENDER'))
     except Exception:
         # Do not fail submission if email fails
         pass
+
+    # Tell the team (best effort, in the background)
+    try:
+        team = _team_address()
+        if team:
+            alert = email_content.ticket_alert(
+                cm.id, email, message_type, title, message,
+                url_for('contact.admin_contact_detail', message_id=cm.id, _external=True),
+                attachment=original_filename,
+            )
+            send_email_later(current_app._get_current_object(), 'support', [team], alert.subject, alert.body)
+    except Exception:
+        current_app.logger.exception('Could not send the alert for ticket %s', cm.id)
 
     flash('Thanks! Your message has been sent. We will email you shortly.', 'success')
     return redirect(url_for('contact.contact_thank_you', ticket_id=cm.id))
@@ -435,13 +463,8 @@ def admin_contact_detail(message_id):
     if request.method == 'POST':
         action = request.form.get('action')
         status = request.form.get('status') or msg.status
-        provided_title = None
-        try:
-            provided_title = (msg.meta or {}).get('title')
-        except Exception:
-            provided_title = None
-        default_subject = f"Re: {(provided_title or 'Your contact request')} (Ticket #{msg.id})"
-        reply_subject = request.form.get('reply_subject') or default_subject
+        language = _ticket_language(msg)
+        reply_subject = request.form.get('reply_subject') or email_content.ticket_reply_subject(language, msg.id)
         reply_body = request.form.get('reply_body')
 
         # Update status if changed
@@ -450,8 +473,10 @@ def admin_contact_detail(message_id):
 
         if action == 'send_reply' and reply_body:
             try:
-                from utility.emailer import send_email
-                send_email(current_app, 'support', [msg.email], reply_subject, reply_body, reply_to=current_app.config.get('MAIL_SUPPORT_SENDER'))
+                outgoing = email_content.ticket_reply(language, msg.id, reply_body, subject=reply_subject,
+                                                      ticket_url=_ticket_url(msg))
+                send_email(current_app, 'support', [msg.email], outgoing.subject, outgoing.body,
+                           reply_to=current_app.config.get('MAIL_SUPPORT_SENDER'))
                 msg.admin_response = reply_body
                 msg.responded_at = datetime.utcnow()
                 # Add to threaded history
@@ -466,7 +491,8 @@ def admin_contact_detail(message_id):
         db.session.commit()
         return redirect(url_for('contact.admin_contact_detail', message_id=msg.id))
 
-    return render_template('admin_contact_detail.html', msg=msg, entries=entries)
+    return render_template('admin_contact_detail.html', msg=msg, entries=entries,
+                           default_reply_subject=email_content.ticket_reply_subject(_ticket_language(msg), msg.id))
 
 
 @contact_bp.route('/admin/contact/<int:message_id>/delete', methods=['POST'])
@@ -548,6 +574,20 @@ def support_ticket_detail(message_id):
             if msg.status in ('resolved', 'closed'):
                 msg.status = 'in_progress'
             db.session.commit()
+
+            # Tell the team (best effort, in the background)
+            try:
+                team = _team_address()
+                if team:
+                    alert = email_content.ticket_customer_reply(
+                        msg.id, msg.email, (msg.meta or {}).get('title') or msg.message_type, reply_body,
+                        url_for('contact.admin_contact_detail', message_id=msg.id, _external=True),
+                        attachment=original_filename,
+                    )
+                    send_email_later(current_app._get_current_object(), 'support', [team], alert.subject, alert.body)
+            except Exception:
+                current_app.logger.exception('Could not send the reply alert for ticket %s', msg.id)
+
             flash('Your reply has been added to the ticket.', 'success')
             return redirect(url_for('contact.support_ticket_detail', message_id=msg.id))
         flash('Please enter a message or attach a file.', 'danger')

@@ -105,7 +105,11 @@
                     <div class="row">
                         <div class="col-md-6">
                             <h6><i class="fas fa-key"></i> Two-Factor Authentication</h6>
-                            <p class="small text-muted">Email-based 2FA is enabled for your account.</p>
+                            {% if current_user.two_fa_enabled %}
+                            <p class="small text-muted"><span class="badge bg-success">Enabled</span> A code is emailed to you when you log in from a device that isn't trusted.</p>
+                            {% else %}
+                            <p class="small text-muted"><span class="badge bg-secondary">Disabled</span> No email code is asked for when you log in.</p>
+                            {% endif %}
                         </div>
                         <div class="col-md-6">
                             <h6><i class="fas fa-history"></i> Login History</h6>

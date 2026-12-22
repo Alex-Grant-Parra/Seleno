@@ -18,6 +18,7 @@ from app.booking_service import (
     to_utc_windows,
 )
 from models.booking import TelescopeBooking, TelescopeAvailabilityBlock
+from utility import email_content
 from utility.emailer import send_email
 
 
@@ -110,21 +111,11 @@ def book_request():
     if owner:
         try:
             windows = to_utc_windows(date_list, start_time, end_time, timezone_name)
-            body = (
-                f"New booking request for your telescope.\n\n"
-                f"Requester: {current_user.username}\n"
-                f"Telescope ID: {telescope_id}\n"
-                f"Requested windows (UTC):\n" +
-                "\n".join([f"- {s.isoformat()} to {e.isoformat()}" for s, e in windows]) +
-                f"\n\nReview requests: {url_for('book.owner_bookings_page', _external=True)}"
+            message = email_content.booking_request(
+                owner.language, owner.username, current_user.username, telescope_id, windows,
+                url_for('book.owner_bookings_page', _external=True),
             )
-            send_email(
-                current_app,
-                'support',
-                [owner.get_email()],
-                'SELENO Booking Request Pending Approval',
-                body,
-            )
+            send_email(current_app, 'support', [owner.get_email()], message.subject, message.body)
         except Exception:
             pass
 
@@ -182,23 +173,12 @@ def owner_booking_decision(booking_id):
     requester = get_user(updated.requester_user_id)
     if requester:
         try:
-            verb = {
-                'reserved': 'approved',
-                'rejected': 'rejected',
-                'cancelled': 'cancelled by the owner',
-            }.get(updated.status, updated.status)
-            send_email(
-                current_app,
-                'support',
-                [requester.get_email()],
-                f"SELENO Booking {updated.status.title()}",
-                (
-                    f"Your booking #{updated.id} has been {verb}.\n"
-                    f"Telescope ID: {updated.telescope_id}\n"
-                    f"UTC window: {updated.start_utc.isoformat()} to {updated.end_utc.isoformat()}\n"
-                    f"Details: {url_for('book.my_bookings_page', _external=True)}"
-                ),
+            message = email_content.booking_decision(
+                requester.language, updated.status, requester.username, updated.id,
+                updated.telescope_id, updated.start_utc, updated.end_utc,
+                url_for('book.my_bookings_page', _external=True),
             )
+            send_email(current_app, 'support', [requester.get_email()], message.subject, message.body)
         except Exception:
             pass
 

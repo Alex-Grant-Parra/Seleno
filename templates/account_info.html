@@ -62,6 +62,11 @@
                                     <li><i class="fas fa-check text-success"></i> Telescope Control</li>
                                     <li><i class="fas fa-check text-success"></i> Image Gallery</li>
                                     <li><i class="fas fa-times text-muted"></i> User Management</li>
+                                {% elif current_user.is_demo %}
+                                    <li><i class="fas fa-check text-secondary"></i> Demo Access</li>
+                                    <li><i class="fas fa-check text-secondary"></i> View Only</li>
+                                    <li><i class="fas fa-times text-muted"></i> Telescope Control</li>
+                                    <li><i class="fas fa-times text-muted"></i> Support Tickets</li>
                                 {% elif current_user.is_limited %}
                                     <li><i class="fas fa-check text-warning"></i> Limited Access</li>
                                     <li><i class="fas fa-check text-warning"></i> View Only</li>

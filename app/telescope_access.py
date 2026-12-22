@@ -82,8 +82,10 @@ def next_booking_start(telescope_row, after=None):
 
 
 def is_telescope_owner(user, telescope_row):
+    # Demo accounts never own a telescope, even if a row says otherwise
     return (
-        telescope_row is not None
+        not getattr(user, 'is_demo', False)
+        and telescope_row is not None
         and telescope_row.user_id is not None
         and telescope_row.user_id == getattr(user, 'id', None)
     )
@@ -94,6 +96,8 @@ def has_shared_access(user, telescope_row):
     # whoever granted it still owns the telescope.
     from models.telescope_share import TelescopeShare
     user_id = getattr(user, 'id', None)
+    if getattr(user, 'is_demo', False):
+        return False
     if telescope_row is None or telescope_row.user_id is None or user_id is None:
         return False
     return db.session.query(TelescopeShare.id).filter_by(

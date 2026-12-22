@@ -103,6 +103,8 @@ class StoreOrder(db.Model):
     postcode = db.Column(EncryptedString(20), nullable=False)
     country = db.Column(EncryptedString(80), nullable=False)
     customer_note = db.Column(EncryptedString(500), nullable=True)
+    # The language the customer ordered in, for their emails
+    language = db.Column(db.String(8), nullable=True)
 
     shipping_label = db.Column(db.String(120), nullable=False)
     shipping_pence = db.Column(db.Integer, nullable=False, default=0)

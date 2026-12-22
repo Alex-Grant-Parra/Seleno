@@ -93,9 +93,7 @@ app.config["MAIL_DEFAULT_SENDER"] = app.config["MAIL_USERNAME"]
 # Optional role-based sender identities (From header). These can be plain emails
 # or configured aliases. If not provided, fallback to the default sender.
 app.config["MAIL_SUPPORT_SENDER"] = os.getenv("MAIL_SUPPORT_SENDER", app.config["MAIL_DEFAULT_SENDER"])
-app.config["MAIL_SUPPORT_NAME"] = os.getenv("MAIL_SUPPORT_NAME", "Support")
 app.config["MAIL_AUTH_SENDER"] = os.getenv("MAIL_AUTH_SENDER", app.config["MAIL_DEFAULT_SENDER"])
-app.config["MAIL_AUTH_NAME"] = os.getenv("MAIL_AUTH_NAME", "Auth")
 
 # Optional: separate SMTP configs per role (Support/Auth). If provided, the
 # app will use these credentials and server to send emails for that role.
@@ -465,9 +463,55 @@ def under_construction():
         return jsonify({'error': 'under_construction'}), 503
     return render_template('errors/under_construction.html'), 503
 
+# Demo accounts may look around but not change anything: no form posts, no
+# telescopes, no support tickets, no orders. Everything that writes is refused
+# except the few harmless requests below that the pages need to work.
+DEMO_ALLOWED_WRITES = (
+    '/user/night_mode',           # theme toggle
+    '/interface/search_object',   # target search on the Interface page
+    '/interface/capture/estimate',
+)
+DEMO_BLOCKED_PAGES = (
+    '/contact', '/support/tickets', '/book', '/telescopes', '/interface/telescope_settings',
+    '/payments', '/store/basket', '/store/checkout', '/profile/edit',
+    '/profile/disable_account', '/api/telescope/offline_credentials',
+    '/interface/offline_passes', '/interface/liveview_ticket', '/security',
+    '/profile/trusted_devices', '/profile/trust_debug', '/trusted_devices', '/device_info',
+)
+
+
+def _demo_path_matches(path, prefixes):
+    return any(path == p or path.startswith(p.rstrip('/') + '/') for p in prefixes)
+
+
+@app.before_request
+def restrict_demo_accounts():
+    if not (getattr(current_user, 'is_authenticated', False) and getattr(current_user, 'is_demo', False)):
+        return None
+    path = request.path or '/'
+    if path.startswith('/static/') or (request.endpoint or '').startswith('auth.logout'):
+        return None
+    if request.method in ('GET', 'HEAD', 'OPTIONS'):
+        if not _demo_path_matches(path, DEMO_BLOCKED_PAGES):
+            return None
+    elif _demo_path_matches(path, DEMO_ALLOWED_WRITES):
+        return None
+
+    message = 'Demo accounts can only view pages.'
+    if request.method != 'GET' or request.accept_mimetypes.best == 'application/json' \
+            or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+        return jsonify({'status': 'error', 'error': 'demo_account', 'message': message}), 403
+    flash(message, 'warning')
+    return redirect('/')
+
+
 # Initialize database tables
 with app.app_context():
     db.create_all()
+
+    # Must run before anything reads a user or an order
+    from models.user import ensure_language_columns
+    ensure_language_columns()
     print("Database tables created/verified")
 
     # Star-map columns/tables must exist before the catalogue warm-up reads them

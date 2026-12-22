@@ -47,3 +47,4 @@ tests/e2e/out/
 # Compiled translations (built from the .po on startup)
 translations/**/*.mo
 instance/uploads
+instance/*.bak-*

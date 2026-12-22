@@ -16,6 +16,7 @@ from flask_babel import gettext as _
 from sqlalchemy import case, update
 
 from app.db import db
+from app.i18n import request_language
 from app.sumup_service import (
     SumUpAPIError,
     create_checkout,
@@ -34,7 +35,8 @@ from models.store import (
     StoreShippingZone,
     format_pence,
 )
-from utility.emailer import send_email
+from utility import email_content
+from utility.emailer import send_email_later
 
 CURRENCY = 'GBP'
 BASKET_KEY = 'store_basket'
@@ -242,6 +244,7 @@ def create_order(lines, zone, details, user, ip=None):
         postcode=details['postcode'],
         country=details['country'],
         customer_note=details.get('customer_note') or None,
+        language=request_language(),
         shipping_label=zone.label,
         shipping_pence=zone.price_pence,
         subtotal_pence=subtotal,
@@ -418,24 +421,11 @@ def start_payment(order, *, order_url, webhook_url, ip=None):
     return hosted_url
 
 
-# --- Emails ----------------------------------------------------------------
+# --- Emails (the wording is in utility/email_content.py) ---------------------
 
 def _deliver(app, recipients, subject, body):
     """Send in the background: SumUp counts a slow webhook answer as a failure."""
-    def run():
-        try:
-            send_email(app, 'support', recipients, subject, body)
-        except Exception:
-            app.logger.exception('Store email to %d recipient(s) failed: %s', len(recipients), subject)
-    threading.Thread(target=run, daemon=True).start()
-
-
-def order_summary_text(order):
-    lines = [f'  {item.quantity} x {item.product_name}  {format_pence(item.line_pence, order.currency)}'
-             for item in order.items]
-    lines.append(f'  Delivery ({order.shipping_label})  {format_pence(order.shipping_pence, order.currency)}')
-    lines.append(f'  Total  {format_pence(order.total_pence, order.currency)}')
-    return '\n'.join(lines)
+    send_email_later(app, 'support', recipients, subject, body)
 
 
 def send_order_emails(order):
@@ -447,43 +437,17 @@ def send_order_emails(order):
 
     app = current_app._get_current_object()
     domain = (app.config.get('APP_DOMAIN') or '').strip()
-    link = f'https://{domain}/store/order/{order.order_number}?key={order.access_token}' if domain else ''
-    test = '[TEST] ' if order.is_test_mode else ''
-    summary = order_summary_text(order)
-    address = '\n'.join(f'  {line}' for line in order.address_lines)
-
-    customer_body = (
-        f'Hello {order.full_name},\n\n'
-        f'Thank you for your order. Your payment has been received.\n\n'
-        f'Order {order.order_number}\n{summary}\n\n'
-        f'Delivering to:\n{address}\n\n'
-        + (f'You can check on your order here:\n{link}\n\n' if link else '')
-        + 'We will email you again when it is on its way. Reply to this email if anything looks wrong.\n\n'
-          'SELENO\n'
-    )
-    if order.is_test_mode:
-        customer_body = 'THIS IS A TEST ORDER. No money was taken and nothing will be sent.\n\n' + customer_body
-    _deliver(app, [order.email], f'{test}Your SELENO order {order.order_number}', customer_body)
+    link = f'https://{domain}/store/order/{order.order_number}?key={order.access_token}' if domain else None
+    confirmation = email_content.order_confirmation(order, link)
+    _deliver(app, [order.email], confirmation.subject, confirmation.body)
 
     shop = (os.getenv('STORE_NOTIFY_EMAIL') or app.config.get('MAIL_SUPPORT_SENDER') or '').strip()
     if shop:
-        shop_body = (
-            f'New paid order {order.order_number} ({format_pence(order.total_pence, order.currency)}).\n\n'
-            f'{summary}\n\nSend to:\n{address}\n\nEmail: {order.email}\n'
-            + (f'Phone: {order.phone}\n' if order.phone else '')
-            + (f'Note: {order.customer_note}\n' if order.customer_note else '')
-            + (f'\nhttps://{domain}/admin/store/orders/{order.id}\n' if domain else '')
-        )
-        _deliver(app, [shop], f'{test}New store order {order.order_number}', shop_body)
+        admin_url = f'https://{domain}/admin/store/orders/{order.id}' if domain else None
+        alert = email_content.order_alert(order, admin_url)
+        _deliver(app, [shop], alert.subject, alert.body)
 
 
 def send_shipped_email(order):
-    app = current_app._get_current_object()
-    test = '[TEST] ' if order.is_test_mode else ''
-    body = (
-        f'Hello {order.full_name},\n\n'
-        f'Your order {order.order_number} is on its way.\n'
-        + (f'Tracking reference: {order.tracking_reference}\n' if order.tracking_reference else '')
-        + f'\n{order_summary_text(order)}\n\nSELENO\n'
-    )
-    _deliver(app, [order.email], f'{test}Your SELENO order {order.order_number} has been sent', body)
+    message = email_content.order_shipped(order)
+    _deliver(current_app._get_current_object(), [order.email], message.subject, message.body)

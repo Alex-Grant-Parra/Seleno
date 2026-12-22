@@ -90,7 +90,7 @@
                                         <span class="text-muted">{{ user.get_email() }}</span>
                                     </td>
                                     <td>
-                                        <span class="badge {% if user.is_admin %}bg-danger{% elif user.is_standard %}bg-success{% elif user.is_limited %}bg-warning{% else %}bg-secondary{% endif %}">
+                                        <span class="badge {% if user.is_admin %}bg-danger{% elif user.is_standard %}bg-success{% elif user.AccountType == 'Limited' %}bg-warning{% elif user.is_demo %}bg-demo{% else %}bg-secondary{% endif %}">
                                             {{ user.AccountType }}
                                         </span>
                                     </td>
@@ -122,7 +122,8 @@
                                                     <select name="role" class="form-select">
                                                         <option value="Administrator" {% if user.is_admin %}selected{% endif %}>Administrator</option>
                                                         <option value="Standard" {% if user.is_standard %}selected{% endif %}>Standard</option>
-                                                        <option value="Limited" {% if user.is_limited %}selected{% endif %}>Limited</option>
+                                                        <option value="Limited" {% if user.AccountType == 'Limited' %}selected{% endif %}>Limited</option>
+                                                        <option value="Demo" {% if user.is_demo %}selected{% endif %}>Demo</option>
                                                     </select>
                                                     <button class="btn btn-sm btn-outline-primary" type="submit">Set</button>
                                                 </div>
@@ -288,10 +289,11 @@ document.addEventListener('DOMContentLoaded', function() {
                         if (badge) {
                             const role = jsonBody.role;
                             badge.textContent = role;
-                            badge.classList.remove('bg-danger','bg-success','bg-warning','bg-secondary');
+                            badge.classList.remove('bg-danger','bg-success','bg-warning','bg-secondary','bg-demo');
                             if (role === 'Administrator') badge.classList.add('bg-danger');
                             else if (role === 'Standard') badge.classList.add('bg-success');
                             else if (role === 'Limited') badge.classList.add('bg-warning');
+                            else if (role === 'Demo') badge.classList.add('bg-demo');
                             else badge.classList.add('bg-secondary');
                         }
                     }

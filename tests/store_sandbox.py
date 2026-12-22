@@ -148,7 +148,7 @@ def run():
         check("order marked paid with SumUp's transaction code",
               order.status == "PAID" and order.transaction_code == remote.get("transaction_code"), order.status)
         check("stock went down by one", db.session.get(StoreProduct, kit.id).stock == 4)
-        check("customer emailed once", [m[1] for m in MAIL] == [f"[TEST] Your SELENO order {order.order_number}"],
+        check("customer emailed once", [m[1] for m in MAIL] == [f"[TEST] Your Seleno order {order.order_number}"],
               str([m[1] for m in MAIL]))
         check("order page says paid", "your order is paid" in page_heading(order))
 

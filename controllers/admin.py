@@ -399,7 +399,7 @@ def set_role(user_id):
         flash('Security validation failed. Please try again.', 'danger')
         return _redirect_back()
     
-    if role not in ['Administrator', 'Standard', 'Limited']:
+    if role not in ['Administrator', 'Standard', 'Limited', 'Demo']:
         if request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
             return jsonify({'status': 'error', 'message': 'Invalid role specified.'}), 400
         flash('Invalid role specified.', 'danger')

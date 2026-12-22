@@ -10,7 +10,9 @@ from utility.hash import hash_password, check_password
 from models.user import User
 from models.trusted_device import TrustedDevice
 from app.db import db
+from utility import email_content
 from utility.emailer import send_email
+from app.i18n import request_language
 from datetime import datetime
 from flask_babel import gettext as _
 from security.client_ip import client_ip, is_local_request
@@ -108,6 +110,12 @@ def login():
                 flash(_('Login successful! (Trusted device: %(device)s)', device=device_name), 'success')
                 sec_logger.info(json.dumps({'event': 'login_success', 'user_id': user.id, 'method': 'trusted_device', 'device': device_name}))
                 return redirect(url_for('home.home'))
+            elif not user.two_fa_enabled:
+                # 2FA switched off for this account (set in the DB): password is enough
+                login_user(user, remember=True)
+                flash(_('Login successful!'), 'success')
+                sec_logger.info(json.dumps({'event': 'login_success', 'user_id': user.id, 'method': 'password_2fa_disabled'}))
+                return redirect(url_for('home.home'))
             else:
                 # Regular 2FA flow for other connections
                 session['user_id'] = user.id  # Store user ID in session
@@ -116,7 +124,8 @@ def login():
                 # Generate and send the 2FA code
                 totp_code = user.generate_totp_code()
                 # Auth-related email sender
-                send_email(current_app, 'auth', [user.get_email()], _("Your 2FA Code"), _("Your 2FA code is %(code)s. Please enter this code to complete your login.", code=totp_code))
+                message = email_content.two_factor_code(request_language(), user.username, totp_code, user.TWO_FA_CODE_TTL_S // 60)
+                send_email(current_app, 'auth', [user.get_email()], message.subject, message.body)
                 flash(_('Check your email for the 2FA code to complete the login.'), 'info')
                 sec_logger.info(json.dumps({'event': 'login_2fa_required', 'user_id': user.id}))
                 return redirect(url_for('auth.login_2fa'))
@@ -239,7 +248,8 @@ def forgot_password():
                 # Send an email with the token link
                 reset_url = url_for('auth.reset_password', token=reset_token, _external=True)
                 try:
-                    send_email(current_app, 'auth', [email], _("Password Reset Request"), _("Click the following link to reset your password: %(url)s", url=reset_url))
+                    message = email_content.password_reset(request_language(), found_user.username, reset_url, found_user.RESET_TOKEN_TTL_S // 60)
+                    send_email(current_app, 'auth', [email], message.subject, message.body)
                     flash(_('A password reset link has been sent to your email.'), 'info')
                 except Exception as e:
                     flash(_("Error sending email: %(error)s", error=str(e)), 'danger')

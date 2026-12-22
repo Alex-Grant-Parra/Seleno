@@ -4,7 +4,9 @@ from utility.hash import hash_password, check_password
 from models.user import User
 from models.trusted_device import TrustedDevice
 from app.db import db
+from utility import email_content
 from utility.emailer import send_email
+from app.i18n import request_language
 
 profile_bp = Blueprint('profile', __name__)
 
@@ -70,7 +72,8 @@ def edit_profile():
             
             # Send confirmation email
             try:
-                send_email(current_app, 'auth', [current_user.get_email()], "Password Changed", "Your password has been successfully changed. If you did not make this change, please contact support immediately.")
+                message = email_content.password_changed(request_language(), current_user.username, url_for('contact.contact_form', _external=True))
+                send_email(current_app, 'auth', [current_user.get_email()], message.subject, message.body)
             except Exception as e:
                 print(f"Failed to send password change confirmation email: {e}")
             

@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 
 from flask import Blueprint, Response, has_request_context, redirect, request, url_for
 from flask_babel import Babel, get_locale
+from flask_login import current_user, user_logged_in
 
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 TRANSLATIONS_DIR = os.path.join(BASE_DIR, "translations")
@@ -49,6 +50,20 @@ def request_language():
     if requested in LANGUAGES:
         return requested
     return str(get_locale() or DEFAULT_LANGUAGE)
+
+
+def remember_language(user, lang=None):
+    """Keep the signed-in person's language, so emails others trigger can use it."""
+    from app.db import db
+
+    lang = lang or request_language()
+    if getattr(user, "language", None) == lang:
+        return
+    try:
+        user.language = lang
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
 
 
 def cache_by_language(resp):
@@ -117,6 +132,8 @@ def set_language(code):
     if code in LANGUAGES:
         resp.set_cookie(COOKIE_NAME, code, max_age=COOKIE_MAX_AGE,
                         samesite="Lax", secure=request.is_secure, httponly=True)
+        if getattr(current_user, "is_authenticated", False):
+            remember_language(current_user._get_current_object(), code)
     return resp
 
 
@@ -162,6 +179,7 @@ def init_i18n(app):
     compile_catalogs()
     Babel(app, locale_selector=select_locale)
     app.register_blueprint(i18n_bp)
+    user_logged_in.connect(lambda _sender, user, **_kw: remember_language(user), app, weak=False)
 
     @app.context_processor
     def _language_context():

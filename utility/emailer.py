@@ -1,6 +1,9 @@
 import smtplib
+import threading
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
+
+from utility.email_content import SENDER_NAMES
 
 
 def _bool(x, default=False):
@@ -66,7 +69,7 @@ def send_email(app, role, recipients, subject, body, reply_to=None):
 
     # Determine sender headers
     sender_email = app.config.get(prefix + 'SENDER') or app.config.get('MAIL_DEFAULT_SENDER')
-    sender_name = app.config.get(prefix + 'NAME') or (role.capitalize())
+    sender_name = SENDER_NAMES[role]
 
     server = app.config.get(prefix + 'SMTP_SERVER')
     port = app.config.get(prefix + 'SMTP_PORT')
@@ -102,3 +105,14 @@ def send_email(app, role, recipients, subject, body, reply_to=None):
         return True
     except Exception:
         raise
+
+
+def send_email_later(app, role, recipients, subject, body, reply_to=None):
+    """Send on a background thread, so a slow mail server never holds up a request."""
+    def run():
+        with app.app_context():
+            try:
+                send_email(app, role, recipients, subject, body, reply_to=reply_to)
+            except Exception:
+                app.logger.exception('Email to %d recipient(s) failed: %s', len(recipients), subject)
+    threading.Thread(target=run, daemon=True).start()
