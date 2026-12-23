@@ -514,6 +514,10 @@ with app.app_context():
     ensure_language_columns()
     print("Database tables created/verified")
 
+    # logging.getLogger('security') -> security_logs (models/logging.py)
+    from models.logging import install_security_log_handler
+    install_security_log_handler(app)
+
     # Star-map columns/tables must exist before the catalogue warm-up reads them
     try:
         from models.tables import ensure_star_catalogue_schema

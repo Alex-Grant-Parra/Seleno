@@ -234,6 +234,40 @@ class User(UserMixin, db.Model):
         return new_status
 
 
+class UserSignIn(db.Model):
+    """One sign-in to an account, or one failed try at it: when, from which
+    address and browser, and how (controllers/auth.py records them). Rows with
+    source 'backfill' were pieced together from the old security and request
+    logs by scripts/backfill_sign_ins.py; success is None there when the log only
+    showed the password was right and a 2FA code was sent."""
+    __tablename__ = 'user_sign_ins'
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False, index=True)
+    ip_address = db.Column(db.String(64), nullable=True, index=True)
+    user_agent = db.Column(db.String(512), nullable=True)
+    # local_bypass, trusted_device, password (2FA off), password_2fa, register;
+    # failures: wrong_password, wrong_2fa_code, account_disabled
+    method = db.Column(db.String(32), nullable=False)
+    success = db.Column(db.Boolean, nullable=True)
+    source = db.Column(db.String(16), nullable=False, default='live', server_default='live')
+
+    @classmethod
+    def record(cls, user_id, method, success=True):
+        """Store one for the current request. Never lets a logging failure stop a login."""
+        try:
+            from flask import request
+            from security.client_ip import client_ip
+            ua = (request.headers.get('User-Agent') or '')[:512] or None
+            db.session.add(cls(user_id=user_id, method=method, success=success,
+                               ip_address=client_ip()[:64], user_agent=ua))
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            import logging
+            logging.getLogger(__name__).exception('Could not record a sign-in for user %s', user_id)
+
+
 user_bp = Blueprint("user", __name__)
 
 

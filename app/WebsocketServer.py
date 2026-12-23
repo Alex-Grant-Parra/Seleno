@@ -169,12 +169,14 @@ def _security_log(event, **kwargs):
     try:
         payload = {'event': event}
         payload.update(kwargs)
+        saved = False
         try:
             from models.logging import WebsocketSecurityLog
-            WebsocketSecurityLog.save_event(event, kwargs, level='WARNING')
+            saved = bool(WebsocketSecurityLog.save_event(event, kwargs, level='WARNING'))
         except Exception:
             pass
-        sec_logger.warning(json.dumps(payload))
+        # Already in websocket_security_logs: keep it out of security_logs too
+        sec_logger.warning(json.dumps(payload), extra={'security_db_saved': saved})
     except Exception:
         try:
             print(f"[SECURITY] {event}: {kwargs}")

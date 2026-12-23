@@ -21,8 +21,9 @@
             <div class="card shadow-sm">
                 <div class="card-body">
                     <h5 class="card-title">User Management</h5>
-                    <p class="card-text">View and manage users: promote/demote, review trusted devices, or remove accounts.</p>
+                    <p class="card-text">View and manage users: promote/demote, review trusted devices, or remove accounts. See and export everything held on a user.</p>
                     <a href="{{ url_for('profile.admin_users') }}" class="btn btn-primary">Manage Users</a>
+                    <a href="{{ url_for('admin.admin_user_data') }}" class="btn btn-outline-primary ms-2">User Data</a>
                 </div>
             </div>
         </div>

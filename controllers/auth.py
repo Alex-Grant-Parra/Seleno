@@ -7,7 +7,7 @@ import json
 import urllib.parse
 import urllib.request
 from utility.hash import hash_password, check_password
-from models.user import User
+from models.user import User, UserSignIn
 from models.trusted_device import TrustedDevice
 from app.db import db
 from utility import email_content
@@ -89,6 +89,7 @@ def login():
                 if not user.is_enabled():
                     flash(_('This account has been disabled. Contact an administrator.'), 'danger')
                     sec_logger.info(json.dumps({'event': 'login_disabled_attempt', 'user_id': user.id, 'username': username}))
+                    UserSignIn.record(user.id, 'account_disabled', success=False)
                     return render_template('login.html')
             except Exception:
                 pass
@@ -103,18 +104,21 @@ def login():
                 login_user(user, remember=True)
                 flash(_('Login successful! (2FA bypassed for local connection)'), 'success')
                 sec_logger.info(json.dumps({'event': 'login_success', 'user_id': user.id, 'method': 'local_bypass'}))
+                UserSignIn.record(user.id, 'local_bypass')
                 return redirect(url_for('home.home'))
             elif is_trusted:
                 # Skip 2FA for trusted devices
                 login_user(user, remember=True)
                 flash(_('Login successful! (Trusted device: %(device)s)', device=device_name), 'success')
                 sec_logger.info(json.dumps({'event': 'login_success', 'user_id': user.id, 'method': 'trusted_device', 'device': device_name}))
+                UserSignIn.record(user.id, 'trusted_device')
                 return redirect(url_for('home.home'))
             elif not user.two_fa_enabled:
                 # 2FA switched off for this account (set in the DB): password is enough
                 login_user(user, remember=True)
                 flash(_('Login successful!'), 'success')
                 sec_logger.info(json.dumps({'event': 'login_success', 'user_id': user.id, 'method': 'password_2fa_disabled'}))
+                UserSignIn.record(user.id, 'password')
                 return redirect(url_for('home.home'))
             else:
                 # Regular 2FA flow for other connections
@@ -132,6 +136,8 @@ def login():
         else:
             flash(_('Invalid credentials, please try again.'), 'danger')
             sec_logger.info(json.dumps({'event': 'login_failed', 'username': username}))
+            if user:
+                UserSignIn.record(user.id, 'wrong_password', success=False)
 
     return render_template('login.html')
 
@@ -198,6 +204,7 @@ def register():
         db.session.commit()
 
         login_user(new_user, remember=True)
+        UserSignIn.record(new_user.id, 'register')
         flash(_('Account created and logged in successfully!'), 'success')
         session['_flashes'] = []  # Clear flash messages manually
         return redirect(url_for('home.home'))
@@ -310,6 +317,7 @@ def login_2fa():
                 if not user.is_enabled():
                     flash(_('This account has been disabled. Contact an administrator.'), 'danger')
                     sec_logger.info(json.dumps({'event': 'login_2fa_disabled_attempt', 'user_id': user.id}))
+                    UserSignIn.record(user.id, 'account_disabled', success=False)
                     session.pop('user_id', None)
                     session.pop('trust_device', None)
                     return redirect(url_for('auth.login'))
@@ -318,6 +326,8 @@ def login_2fa():
         totp_code = request.form['totp']
 
         if user.verify_2fa_code(totp_code):
+            sec_logger.info(json.dumps({'event': 'login_success', 'user_id': user.id, 'method': 'password_2fa'}))
+            UserSignIn.record(user.id, 'password_2fa')
             if trust_device:
                 device_name, token = TrustedDevice.trust_device(user.id, trust_for_days=30)
                 # Set a cookie that will persist for the trust period, httponly to reduce XSS risk
@@ -344,6 +354,7 @@ def login_2fa():
             return redirect(url_for('auth.login'))
         else:
             sec_logger.info(json.dumps({'event': 'login_2fa_failed', 'user_id': user.id}))
+            UserSignIn.record(user.id, 'wrong_2fa_code', success=False)
             flash(_('Invalid 2FA code. Please try again.'), 'danger')
 
     return render_template('login_2fa.html')

@@ -8202,6 +8202,38 @@ msgstr "Sin zonas de exclusión: el telescopio puede apuntar a cualquier parte p
 msgid "Add zone"
 msgstr "Añadir zona"
 
+#: templates/home.html
+msgid "In development"
+msgstr "En desarrollo"
+
+#: templates/home.html
+msgid "Seleno is still being built, so some things may not work yet."
+msgstr "Seleno aún se está construyendo, así que puede que algunas cosas todavía no funcionen."
+
+#: templates/interface.html
+msgid "You don't have access to a telescope yet"
+msgstr "Todavía no tienes acceso a ningún telescopio"
+
+#: templates/interface.html
+msgid "Your account can't use telescopes at the moment, but you can still explore the sky on the Star Map."
+msgstr "Tu cuenta no puede usar telescopios por ahora, pero puedes seguir explorando el cielo en el mapa estelar."
+
+#: templates/interface.html
+msgid "Book time on one, register your own, or ask an owner to share theirs with you. Booked telescopes appear here when your session starts."
+msgstr "Reserva tiempo en uno, registra el tuyo o pide a un propietario que comparta el suyo contigo. Los telescopios reservados aparecen aquí cuando empieza tu sesión."
+
+#: templates/interface.html
+msgid "Book a telescope"
+msgstr "Reservar un telescopio"
+
+#: templates/interface.html
+msgid "Register your telescope"
+msgstr "Registrar tu telescopio"
+
+#: templates/interface.html
+msgid "Explore the Star Map"
+msgstr "Explorar el mapa estelar"
+
 #~ msgid " · ISO "
 #~ msgstr " · ISO "
 

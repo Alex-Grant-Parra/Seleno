@@ -1123,3 +1123,84 @@ def admin_release_delete(submission_id):
     submission.mark_deleted(admin_user_id=current_user.id)
     flash(f'Release {submission.version} deleted from server.', 'warning')
     return redirect(url_for('admin.admin_release_review'))
+
+
+# ---------------------------------------------------------------------------
+# User data: everything held on one user, with exports (app/user_data.py)
+# ---------------------------------------------------------------------------
+
+def _user_data_or_redirect(user_id):
+    user = db.session.get(User, user_id)
+    if user is None:
+        flash('User not found.', 'danger')
+        return None, redirect(url_for('admin.admin_user_data'))
+    return user, None
+
+
+@admin_bp.route('/admin/user-data')
+@login_required
+def admin_user_data():
+    guard = _admin_guard()
+    if guard:
+        return guard
+    from app.user_data import collect_user_data
+
+    users = User.query.order_by(User.username).all()
+    selected = None
+    data = None
+    user_id = request.args.get('user_id', type=int)
+    if user_id is not None:
+        selected, bounce = _user_data_or_redirect(user_id)
+        if bounce:
+            return bounce
+        data = collect_user_data(selected, generated_by=current_user.username)
+        sec_logger.info(json.dumps({'event': 'admin_user_data_view', 'admin_id': current_user.id,
+                                    'subject_user_id': selected.id}))
+    return render_template('admin_user_data.html', users=users, selected=selected, data=data)
+
+
+@admin_bp.route('/admin/user-data/<int:user_id>/export')
+@login_required
+def admin_user_data_export(user_id):
+    guard = _admin_guard()
+    if guard:
+        return guard
+    import tempfile
+    from flask import Response, after_this_request
+    from app.user_data import collect_user_data, export_json, write_zip
+
+    user, bounce = _user_data_or_redirect(user_id)
+    if bounce:
+        return bounce
+    fmt = request.args.get('format', 'json')
+    if fmt not in ('json', 'zip', 'zip_files'):
+        fmt = 'json'
+    data = collect_user_data(user, generated_by=current_user.username)
+    sec_logger.info(json.dumps({'event': 'admin_user_data_export', 'admin_id': current_user.id,
+                                'subject_user_id': user.id, 'format': fmt}))
+    safe_name = ''.join(ch if ch.isalnum() or ch in '-_' else '_' for ch in user.username) or 'user'
+    stem = f"user-{user.id}-{safe_name}-{datetime.utcnow().strftime('%Y%m%d-%H%M%S')}"
+
+    if fmt == 'json':
+        return Response(export_json(data), mimetype='application/json',
+                        headers={'Content-Disposition': f'attachment; filename="{stem}.json"'})
+
+    # Built in a temporary file (the photos can run to hundreds of MB) and removed once sent
+    tmp = tempfile.NamedTemporaryFile(prefix='user-data-', suffix='.zip', delete=False)
+    try:
+        write_zip(data, tmp, include_files=(fmt == 'zip_files'))
+        tmp.close()
+    except Exception:
+        tmp.close()
+        os.unlink(tmp.name)
+        raise
+
+    @after_this_request
+    def _cleanup(response):
+        try:
+            os.unlink(tmp.name)
+        except OSError:
+            pass
+        return response
+
+    return send_file(tmp.name, mimetype='application/zip', as_attachment=True, download_name=f'{stem}.zip')

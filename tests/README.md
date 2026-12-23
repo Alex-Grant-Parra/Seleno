@@ -8,7 +8,7 @@ database in a temporary folder, and fake telescopes in place of real sockets.
 
 ```bash
 cd tests
-../venv/bin/python -m unittest test_commands test_uploads_plans test_liveview test_album_api test_interface_api test_projects_api test_star_search test_weather_cache test_sharing test_auth_security test_store test_offline_access test_telescope_settings
+../venv/bin/python -m unittest test_commands test_uploads_plans test_liveview test_album_api test_interface_api test_projects_api test_star_search test_weather_cache test_sharing test_auth_security test_store test_offline_access test_telescope_settings test_user_data test_security_log test_telescope_visibility
 ```
 
 | File | Covers |
@@ -26,6 +26,9 @@ cd tests
 | `test_offline_access.py` | the app talking straight to a telescope offline: names, offline passes (owner, shared, bookings), the credentials telescopes fetch, the offline pack, certificates from a fake ACME server |
 | `test_telescope_settings.py` | Telescope Settings: the telescope's panel settings through getSettings/setSettings, owner only |
 | `test_auth_security.py` | who a request is from (forged forwarding headers), 2FA codes, reset links, reconnecting telescopes |
+| `test_user_data.py` | the admin's User Data page and exports: what is found for a user, secrets left out, sign-ins with their IP addresses |
+| `test_security_log.py` | the `security` logger written to `security_logs` from a background thread, with the request's address added |
+| `test_telescope_visibility.py` | who sees a telescope on the Interface page: the list, selecting one, its IP address, and a stranger's requests all refused |
 
 ## The store against the real SumUp sandbox (about 20 s, needs internet)
 

@@ -195,6 +195,7 @@ function populateTelescopeDropdown(telescopes) {
         if (id === selectedTelescopeId) option.selected = true;
         select.appendChild(option);
     });
+    $('noTelescopes').classList.toggle('ws-hidden', telescopes.length > 0);
 }
 
 function showTelescopeInfo(id) {

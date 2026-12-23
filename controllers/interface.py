@@ -318,24 +318,34 @@ def take_photo():
         return jsonify({"status": "error", "message": _("Failed to take photo")})
 
 
+def _telescope_summary(row):
+    # What the page shows about a telescope. Its IP address is for its owner and admins only.
+    from flask_login import current_user
+    from models.tables import Telescope
+    summary = {
+        'telescope_id': row.telescope_id,
+        'type': row.type,
+        'last_seen': row.last_seen,
+        'online': Telescope.is_telescope_online(row.telescope_id),
+    }
+    if getattr(current_user, 'is_admin', False) or is_telescope_owner(current_user, row):
+        summary['ip_address'] = row.ip_address
+    return summary
+
+
 @interface_bp.route("/get_telescopes", methods=["GET"])
 def get_telescopes():
-    # Get all available telescopes from the database
+    # The telescopes this user may use: their own, shared with them, booked for now, or all for an admin
+    from flask_login import current_user
+    if not current_user.is_authenticated:
+        return jsonify({"status": "error", "message": _("Must be logged in")}), 401
     try:
         from models.tables import Telescope
-        telescopes = Telescope.get_all_telescopes()
-
-        telescope_list = []
-        for telescope in telescopes:
-            telescope_data = {
-                'id': telescope.id,
-                'telescope_id': telescope.telescope_id,
-                'ip_address': telescope.ip_address,
-                'type': telescope.type,
-                'last_seen': telescope.last_seen,
-                'online': Telescope.is_telescope_online(telescope.telescope_id)
-            }
-            telescope_list.append(telescope_data)
+        telescope_list = [
+            {'id': row.id, **_telescope_summary(row)}
+            for row in Telescope.get_all_telescopes()
+            if user_can_control(current_user, row, CONTROL)
+        ]
 
         return jsonify({"status": "success", "telescopes": telescope_list})
     except Exception:
@@ -366,25 +376,17 @@ def select_telescope():
         if not telescope_id:
             return jsonify({"status": "error", "message": _("Telescope ID is required")})
 
-        from models.tables import Telescope
-        telescope = Telescope.get_telescope_by_id(telescope_id)
+        # One they may not use gets the same answer as one that doesn't exist
+        row = get_telescope_row(telescope_id)
+        if row is None or not user_can_control(current_user, row, CONTROL):
+            return jsonify({"status": "error", "message": _("Telescope not found")}), 404
 
-        if not telescope:
-            return jsonify({"status": "error", "message": _("Telescope not found")})
-
-        # Store selected telescope in session
-        session['selected_telescope'] = {
-            'telescope_id': telescope.get('telescope_id'),
-            'ip_address': telescope.get('ip_address'),
-            'type': telescope.get('type'),
-            'last_seen': telescope.get('last_seen'),
-            'online': Telescope.is_telescope_online(telescope.get('telescope_id', ''))
-        }
+        session['selected_telescope'] = {'telescope_id': row.telescope_id}
 
         return jsonify({
             "status": "success",
             "message": _('Selected telescope: %(telescope_id)s', telescope_id=telescope_id),
-            "telescope": session['selected_telescope'],
+            "telescope": _telescope_summary(row),
             "access": _access_flags(telescope_id),
         })
 
@@ -394,13 +396,15 @@ def select_telescope():
 
 @interface_bp.route("/get_selected_telescope", methods=["GET"])
 def get_selected_telescope():
-    # Get the currently selected telescope from session
-    selected_telescope = session.get('selected_telescope')
-    if selected_telescope:
+    # The telescope selected in the session, while the user may still use it
+    from flask_login import current_user
+    telescope_id = (session.get('selected_telescope') or {}).get('telescope_id')
+    row = get_telescope_row(telescope_id)
+    if row is not None and user_can_control(current_user, row, CONTROL):
         return jsonify({
             "status": "success",
-            "telescope": selected_telescope,
-            "access": _access_flags(selected_telescope.get('telescope_id')),
+            "telescope": _telescope_summary(row),
+            "access": _access_flags(telescope_id),
         })
     else:
         return jsonify({"status": "success", "telescope": None, "message": _("No telescope selected")})

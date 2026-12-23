@@ -3,6 +3,28 @@
 {% block title %}{{ _('Home - SELENO') }}{% endblock %}
 {% block body_class %}home-page{% endblock %}
 
+{% block extra_css %}
+<style>
+    .home-dev-sticker {
+        position: absolute;
+        right: clamp(1rem, 3vw, 2.2rem);
+        bottom: clamp(1.2rem, 3vw, 2.2rem);
+        z-index: 2;
+        max-width: 230px;
+        padding: 0.7rem 1rem;
+        border: 2px dashed #1c1403;
+        border-radius: 10px;
+        background: #ffd166;
+        box-shadow: 0 0 0 5px #ffd166, 0 12px 26px rgba(0, 0, 0, 0.45);
+        color: #1c1403;
+        text-align: center;
+        transform: rotate(-4deg);
+    }
+    .home-dev-sticker strong { display: block; font-size: 1.05rem; text-transform: uppercase; letter-spacing: 0.06em; }
+    .home-dev-sticker span { display: block; font-size: 0.82rem; line-height: 1.35; }
+</style>
+{% endblock %}
+
 {% block content %}
 <main class="home-dashboard">
     <section class="home-hero">
@@ -23,6 +45,10 @@
             <video class="home-hero-video" muted loop autoplay playsinline preload="metadata">
                 <source src="{{ url_for('static', filename='videos/milkyWay.mp4') }}" type="video/mp4">
             </video>
+        </div>
+        <div class="home-dev-sticker" role="note">
+            <strong>{{ _('In development') }}</strong>
+            <span>{{ _("Seleno is still being built, so some things may not work yet.") }}</span>
         </div>
     </section>
 

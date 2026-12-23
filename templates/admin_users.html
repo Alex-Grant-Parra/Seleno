@@ -116,6 +116,9 @@
                                     </td>
                                     <td>
                                         <div class="d-flex gap-2 align-items-center">
+                                            <a href="{{ url_for('admin.admin_user_data', user_id=user.id) }}" class="btn btn-sm btn-outline-info" title="All data held on this user">
+                                                <i class="fas fa-id-card"></i> Data
+                                            </a>
                                             <form method="post" action="{{ url_for('admin.set_role', user_id=user.id) }}" class="admin-action-form">
                                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
                                                 <div class="input-group input-group-sm">

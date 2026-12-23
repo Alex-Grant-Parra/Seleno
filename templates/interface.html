@@ -36,6 +36,10 @@
     .interface-page .ws-tabpanel[hidden] { display: none; }
     .interface-page .device-info { font-size: 12.5px; }
     .interface-page .live-hint { font-size: 12.5px; }
+    .interface-page .no-telescopes { margin: 12px 20px 0; padding: 14px 16px; font-size: 14px; }
+    .interface-page .no-telescopes h2 { font-size: 1.05rem; margin: 0 0 4px; }
+    .interface-page .no-telescopes p { margin: 0 0 10px; }
+    .interface-page .no-telescopes-actions { display: flex; flex-wrap: wrap; gap: 8px; }
     .interface-page .ws-live .ws-select { background: rgba(2, 4, 10, 0.78); color: #edf2ff; border-color: rgba(255,255,255,.16); }
 </style>
 {% endblock %}
@@ -64,6 +68,23 @@
         </div>
     </div>
 </div>
+
+<!-- Shown by interface.js when the user's telescope list is empty -->
+<section class="ws-note warn no-telescopes ws-hidden" id="noTelescopes" role="status">
+    <h2>{{ _("You don't have access to a telescope yet") }}</h2>
+    {% if current_user.is_limited %}
+    <p>{{ _("Your account can't use telescopes at the moment, but you can still explore the sky on the Star Map.") }}</p>
+    {% else %}
+    <p>{{ _('Book time on one, register your own, or ask an owner to share theirs with you. Booked telescopes appear here when your session starts.') }}</p>
+    {% endif %}
+    <div class="no-telescopes-actions">
+        {% if not current_user.is_limited %}
+        <a class="ws-btn primary" href="{{ url_for('book.book_page') }}">{{ _('Book a telescope') }}</a>
+        <a class="ws-btn" href="{{ url_for('telescopes.my_telescopes') }}">{{ _('Register your telescope') }}</a>
+        {% endif %}
+        <a class="ws-btn" href="{{ url_for('star_map.star_map') }}">{{ _('Explore the Star Map') }}</a>
+    </div>
+</section>
 
 <div class="ws-body">
     <!-- Left column -->
@@ -681,7 +702,7 @@
 <script src="{{ url_for('static', filename='js/histogram.js') }}?v=20261018-ws"></script>
 <script src="{{ url_for('static', filename='js/liveview-player.js') }}?v=20261018-ws"></script>
 <script src="{{ url_for('static', filename='js/focus-meter.js') }}?v=20261018-ws"></script>
-<script src="{{ url_for('static', filename='js/interface.js') }}?v=20261112-share"></script>
+<script src="{{ url_for('static', filename='js/interface.js') }}?v=20261223-access"></script>
 <script src="{{ url_for('static', filename='js/interface-guide.js') }}?v=20261018-ws"></script>
 <script src="{{ url_for('static', filename='js/capture-plan.js') }}?v=20261018-ws"></script>
 {% endblock %}

@@ -1,0 +1,290 @@
+{% extends "base.html" %}
+
+{% block title %}User Data - Admin{% endblock %}
+
+{% macro cell(value) -%}
+    {%- if value is none -%}<span class="text-muted">&mdash;</span>
+    {%- elif value is sameas true -%}<span class="badge bg-success">yes</span>
+    {%- elif value is sameas false -%}<span class="badge bg-secondary">no</span>
+    {%- elif value is mapping or (value is iterable and value is not string) -%}
+        {%- set text = value | tojson -%}
+        <code class="ud-json" title="{{ text }}">{{ text | truncate(160, True, '…', 0) }}</code>
+    {%- else -%}
+        {%- set text = value | string -%}
+        {%- if text | length > 160 -%}<span title="{{ text }}">{{ text | truncate(160, True, '…', 0) }}</span>
+        {%- else -%}{{ text }}{%- endif -%}
+    {%- endif -%}
+{%- endmacro %}
+
+{% block content %}
+<div class="container-fluid py-4 px-lg-5">
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <div>
+            <h1 class="h4 mb-1"><i class="fas fa-id-card text-danger"></i> User Data</h1>
+            <p class="text-muted mb-0">Everything the server holds on one user, and exports of it (e.g. for a data access request).</p>
+        </div>
+        <div class="d-flex gap-2">
+            <a class="btn btn-outline-secondary" href="{{ url_for('admin.admin_users') }}">Users</a>
+            <a class="btn btn-outline-secondary" href="{{ url_for('admin.admin') }}">Back to Admin</a>
+        </div>
+    </div>
+
+    <form class="row g-2 mb-4" method="GET" action="{{ url_for('admin.admin_user_data') }}">
+        <div class="col-md-6 col-lg-4">
+            <input class="form-control" list="ud-users" id="ud-pick" placeholder="Type a username, email or ID"
+                   autocomplete="off" value="{% if selected %}{{ selected.username }}{% endif %}">
+            <datalist id="ud-users">
+                {% for u in users %}
+                <option value="{{ u.username }}" data-id="{{ u.id }}" data-email="{{ u.get_email() }}">#{{ u.id }} · {{ u.get_email() }} · {{ u.AccountType }}</option>
+                {% endfor %}
+            </datalist>
+            <input type="hidden" name="user_id" id="ud-user-id" value="{% if selected %}{{ selected.id }}{% endif %}">
+        </div>
+        <div class="col-auto">
+            <button class="btn btn-primary" type="submit"><i class="fas fa-search"></i> Look up</button>
+        </div>
+        <div class="col-12"><small class="text-muted" id="ud-pick-hint"></small></div>
+    </form>
+
+    {% if data %}
+    {% set p = data.user %}
+    <div class="card shadow-sm mb-4">
+        <div class="card-body d-flex justify-content-between flex-wrap gap-3 align-items-start">
+            <div>
+                <h2 class="h5 mb-1">{{ selected.username }}
+                    <span class="badge {% if selected.is_admin %}bg-danger{% elif selected.is_standard %}bg-success{% elif selected.is_demo %}bg-info{% else %}bg-warning text-dark{% endif %}">{{ selected.AccountType }}</span>
+                    {% if not p.is_enabled %}<span class="badge bg-dark">Disabled</span>{% endif %}
+                </h2>
+                <div class="text-muted small">#{{ selected.id }} · {{ selected.get_email() }} · joined {{ p.created_at[:10] if p.created_at else 'unknown' }} ({{ p.account_age_days }} days)</div>
+                <div class="text-muted small">Generated {{ data.generated_at }} by {{ data.generated_by }}</div>
+            </div>
+            <div class="d-flex flex-column gap-2">
+                <div class="btn-group">
+                    <a class="btn btn-outline-primary" href="{{ url_for('admin.admin_user_data_export', user_id=selected.id, format='json') }}"><i class="fas fa-file-code"></i> JSON</a>
+                    <a class="btn btn-outline-primary" href="{{ url_for('admin.admin_user_data_export', user_id=selected.id, format='zip') }}"><i class="fas fa-file-archive"></i> ZIP (JSON + CSV)</a>
+                    {% if data.files %}
+                    <a class="btn btn-outline-danger" id="ud-zip-files" data-size="{{ data.files_total_bytes | filesizeformat }}"
+                       href="{{ url_for('admin.admin_user_data_export', user_id=selected.id, format='zip_files') }}"><i class="fas fa-box-archive"></i> ZIP + files ({{ data.files_total_bytes | filesizeformat }})</a>
+                    {% endif %}
+                </div>
+                <small class="text-muted text-end">{{ data.redacted_fields_note }} Views and exports are written to the security log.</small>
+            </div>
+        </div>
+    </div>
+
+    <!-- Summary -->
+    <div class="d-flex flex-wrap gap-2 mb-4">
+        {% for s in data.sections %}
+        <a class="btn btn-sm btn-light border" href="#ud-{{ s.table }}">{{ s.title }} <span class="badge bg-primary">{{ s.count }}</span></a>
+        {% endfor %}
+        <a class="btn btn-sm btn-light border" href="#ud-sign-ins">Sign-ins <span class="badge bg-primary">{{ data.sign_ins | length }}</span></a>
+        <a class="btn btn-sm btn-light border" href="#ud-security">Security log <span class="badge bg-primary">{{ data.security_events | length }}</span></a>
+        <a class="btn btn-sm btn-light border" href="#ud-files">Files <span class="badge bg-primary">{{ data.files | length }}</span></a>
+    </div>
+
+    <!-- Profile -->
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-dark text-white">Account</div>
+        <div class="card-body p-0">
+            <table class="table table-sm mb-0">
+                <tbody>
+                {% for key, value in p.items() %}
+                    <tr><th class="w-25 ps-3">{{ key }}</th><td>{{ cell(value) }}</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Sign-ins and IP addresses -->
+    <div class="card shadow-sm mb-4" id="ud-sign-ins">
+        <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
+            <span>Sign-ins &amp; IP addresses</span>
+            <span class="badge bg-light text-dark">{{ data.ip_addresses | length }} address{{ '' if data.ip_addresses | length == 1 else 'es' }}</span>
+        </div>
+        <div class="card-body p-0">
+            {% if data.ip_addresses %}
+            <div class="table-responsive">
+                <table class="table table-sm table-striped mb-0 small">
+                    <thead class="table-light"><tr>
+                        <th>IP address</th><th class="text-end">Sign-ins</th><th class="text-end">Failed</th>
+                        <th class="text-end">Other log events</th><th>First seen (UTC)</th><th>Last seen (UTC)</th><th>Last browser</th>
+                    </tr></thead>
+                    <tbody>
+                    {% for ip in data.ip_addresses %}
+                        <tr>
+                            <td class="text-nowrap"><code>{{ ip.ip }}</code></td>
+                            <td class="text-end">{{ ip.sign_ins }}</td>
+                            <td class="text-end">{% if ip.failed %}<span class="text-danger">{{ ip.failed }}</span>{% else %}0{% endif %}</td>
+                            <td class="text-end">{{ ip.log_events }}</td>
+                            <td class="text-nowrap">{{ (ip.first_seen or '')[:19] | replace('T', ' ') }}</td>
+                            <td class="text-nowrap">{{ (ip.last_seen or '')[:19] | replace('T', ' ') }}</td>
+                            <td>{{ cell(ip.last_user_agent) }}</td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="p-3 text-muted">No IP addresses recorded for this user.</div>
+            {% endif %}
+
+            {% if data.sign_ins %}
+            <div class="px-3 py-2 border-top border-bottom bg-light small"><strong>Every sign-in and failed attempt</strong> ({{ data.sign_ins | length }})</div>
+            <div class="table-responsive ud-scroll">
+                <table class="table table-sm table-striped mb-0 small">
+                    <thead class="table-light"><tr><th>When (UTC)</th><th>IP address</th><th>Result</th><th>How</th><th>Browser</th><th>Source</th></tr></thead>
+                    <tbody>
+                    {% for si in data.sign_ins %}
+                        <tr>
+                            <td class="text-nowrap">{{ (si.created_at or '')[:19] | replace('T', ' ') }}</td>
+                            <td class="text-nowrap"><code>{{ si.ip_address or '' }}</code></td>
+                            <td>{% if si.success is sameas true %}<span class="badge bg-success">signed in</span>{% elif si.success is sameas false %}<span class="badge bg-danger">failed</span>{% else %}<span class="badge bg-secondary" title="The old logs only show the password was right and a 2FA code was sent">code sent</span>{% endif %}</td>
+                            <td class="text-nowrap">{{ si.method | replace('_', ' ') }}</td>
+                            <td>{{ cell(si.user_agent) }}</td>
+                            <td>{% if si.source == 'backfill' %}<span class="badge bg-light text-dark border" title="Pieced together from the old security and request logs">old logs</span>{% else %}live{% endif %}</td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Tables -->
+    {% for s in data.sections %}
+    <div class="card shadow-sm mb-4" id="ud-{{ s.table }}">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <span><strong>{{ s.title }}</strong> <small class="text-muted"><code>{{ s.table }}</code></small></span>
+            <span class="badge bg-primary">{{ s.count }}</span>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive ud-scroll">
+                <table class="table table-sm table-striped mb-0 small">
+                    <thead class="table-light"><tr>
+                        {% for c in s.columns %}<th class="text-nowrap">{{ 'matched on' if c == '_matched_on' else c }}</th>{% endfor %}
+                    </tr></thead>
+                    <tbody>
+                    {% for row in s.rows %}
+                        <tr>
+                        {% for c in s.columns %}
+                            {% if c == '_matched_on' %}
+                            <td class="text-nowrap">{% for m in row[c] %}<span class="badge bg-info text-dark">{{ m }}</span> {% endfor %}</td>
+                            {% else %}
+                            <td>{{ cell(row.get(c)) }}</td>
+                            {% endif %}
+                        {% endfor %}
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+    {% if not data.sections %}
+    <div class="alert alert-light border">No rows in any table reference this user.</div>
+    {% endif %}
+
+    <!-- Security log -->
+    <div class="card shadow-sm mb-4" id="ud-security">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <span><strong>Security log</strong> <small class="text-muted">entries carrying this user's id or username</small></span>
+            <span class="badge bg-primary">{{ data.security_events | length }}</span>
+        </div>
+        <div class="card-body p-0">
+            {% if data.security_events %}
+            <div class="table-responsive ud-scroll">
+                <table class="table table-sm table-striped mb-0 small">
+                    <thead class="table-light"><tr><th>When (UTC)</th><th>Level</th><th>IP</th><th>Event</th></tr></thead>
+                    <tbody>
+                    {% for e in data.security_events %}
+                        <tr>
+                            <td class="text-nowrap">{{ e.created_at[:19] | replace('T', ' ') }}</td>
+                            <td>{{ e.level }}</td>
+                            <td>{{ e.client_ip or '' }}</td>
+                            <td>{{ cell(e.summary) }}</td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="p-3 text-muted">No security log entries.</div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Files -->
+    <div class="card shadow-sm mb-4" id="ud-files">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <span><strong>Files on disk</strong> <small class="text-muted">{{ data.files_total_bytes | filesizeformat }}</small></span>
+            <span class="badge bg-primary">{{ data.files | length }}</span>
+        </div>
+        <div class="card-body p-0">
+            {% if data.files %}
+            <div class="table-responsive ud-scroll">
+                <table class="table table-sm table-striped mb-0 small">
+                    <thead class="table-light"><tr><th>Kind</th><th>Path</th><th class="text-end">Size</th><th>Modified (UTC)</th></tr></thead>
+                    <tbody>
+                    {% for f in data.files %}
+                        <tr>
+                            <td class="text-nowrap">{{ f.kind }}</td>
+                            <td><code>{{ f.arcname }}</code></td>
+                            <td class="text-end text-nowrap">{{ f.size | filesizeformat }}</td>
+                            <td class="text-nowrap">{{ f.modified[:19] | replace('T', ' ') }}</td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="p-3 text-muted">No files.</div>
+            {% endif %}
+        </div>
+    </div>
+    {% elif not selected %}
+    <div class="alert alert-light border">Pick a user to see everything held on them.</div>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_css %}
+<style>
+    .ud-scroll { max-height: 32rem; overflow: auto; }
+    .ud-scroll thead th { position: sticky; top: 0; z-index: 1; }
+    .ud-json { white-space: pre-wrap; word-break: break-all; }
+</style>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    var pick = document.getElementById('ud-pick');
+    var hidden = document.getElementById('ud-user-id');
+    var hint = document.getElementById('ud-pick-hint');
+    if (!pick) return;
+    var options = Array.prototype.slice.call(document.querySelectorAll('#ud-users option'));
+
+    function resolve() {
+        var v = pick.value.trim().toLowerCase().replace(/^#/, '');
+        var match = options.find(function (o) {
+            return o.value.toLowerCase() === v || o.dataset.id === v || (o.dataset.email || '').toLowerCase() === v;
+        });
+        hidden.value = match ? match.dataset.id : '';
+        hint.textContent = v && !match ? 'No user matches that.' : '';
+        return match;
+    }
+    pick.addEventListener('input', resolve);
+    pick.form.addEventListener('submit', function (ev) {
+        if (!resolve()) { ev.preventDefault(); hint.textContent = 'Pick a user from the list.'; }
+    });
+
+    var big = document.getElementById('ud-zip-files');
+    if (big) big.addEventListener('click', function (ev) {
+        if (!confirm('This ZIP includes all of the user\'s files (' + big.dataset.size + '). It can take a while to build. Continue?')) ev.preventDefault();
+    });
+})();
+</script>
+{% endblock %}

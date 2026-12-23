@@ -32,9 +32,8 @@ class SecurityMiddleware:
         self.security_logger = logging.getLogger('security')
         self.security_logger.setLevel(logging.INFO)
         
-        # Security events now persist to DB; avoid binding file handlers here.
-        if not self.security_logger.handlers:
-            self.security_logger.addHandler(logging.NullHandler())
+        # Server.py sends this logger to the security_logs table
+        # (models.logging.install_security_log_handler); nothing to add here.
         
         # Setup request logging if enabled
         self.request_logger = None
@@ -135,9 +134,9 @@ class SecurityMiddleware:
             'details': details
         }
         
-        # Persist security event to DB and keep logger call for diagnostics.
+        # Persist security event to DB; the logger call is for other handlers only
         SecurityLog.save_event(log_entry, level='INFO')
-        self.security_logger.info(json.dumps(log_entry))
+        self.security_logger.info(json.dumps(log_entry), extra={'security_db_saved': True})
         
         return log_entry
     

@@ -393,3 +393,158 @@ def start_log_retention(app, interval_s=24 * 3600):
     thread = threading.Thread(target=run, name="log-retention", daemon=True)
     thread.start()
     return thread
+
+
+# --- The 'security' logger, into security_logs ----------------------------
+# Everything logged with logging.getLogger('security') (sign-ins, logouts, 2FA,
+# trusted devices, token changes, admin actions) becomes a security_logs row.
+# Records are queued by the caller and written by one background thread on its
+# own connection, so a log line never commits or rolls back the request's
+# session, and never waits on a SQLite write lock that the same request holds.
+#
+# Inside a request the row also gets the visitor's address, method, path and
+# browser. Loggers below 'security' (security.ip_blacklist, ...) are kept from
+# WARNING up only: their INFO lines are routine. A caller that has already
+# saved its own row passes extra={'security_db_saved': True} to skip this one.
+
+class SecurityLogDBHandler(logging.Handler):
+    BATCH = 200
+    FLUSH_S = 0.5
+
+    def __init__(self, app, level=logging.INFO):
+        super().__init__(level)
+        import queue
+        import threading
+        self.app = app
+        self.queue = queue.Queue()
+        self._lock = threading.Lock()
+        self._thread = None
+        self.setFormatter(logging.Formatter('%(message)s'))
+
+    # Runs in the caller's thread: build the row while the request is still there
+    def emit(self, record):
+        try:
+            if getattr(record, 'security_db_saved', False):
+                return
+            if record.name != 'security' and record.levelno < logging.WARNING:
+                return
+            self.queue.put(self._row(record))
+            self._ensure_thread()
+        except Exception:
+            self.handleError(record)
+
+    def _row(self, record):
+        message = self.format(record)
+        payload = None
+        try:
+            parsed = json.loads(record.getMessage())
+            payload = parsed if isinstance(parsed, dict) else None
+        except (TypeError, ValueError):
+            pass
+        payload = payload or {}
+        row = {
+            'created_at': datetime.utcfromtimestamp(record.created),
+            'event_timestamp': payload.get('timestamp'),
+            'level': record.levelname,
+            'event_type': (payload.get('event_type') or payload.get('event') or None),
+            'client_ip': payload.get('client_ip') or payload.get('ip'),
+            'method': payload.get('method') if payload.get('method') in ('GET', 'POST', 'PUT', 'PATCH', 'DELETE') else None,
+            'path': payload.get('path'),
+            'url': payload.get('url'),
+            'user_agent': payload.get('user_agent'),
+            'details_json': json.dumps(payload['details']) if isinstance(payload.get('details'), dict) else None,
+            'payload_json': json.dumps(payload) if payload else None,
+            'message': message,
+        }
+        if row['event_type'] is not None:
+            row['event_type'] = str(row['event_type'])[:128]
+        try:
+            from flask import has_request_context, request
+            if has_request_context():
+                from security.client_ip import client_ip
+                row['client_ip'] = row['client_ip'] or client_ip()
+                row['method'] = row['method'] or request.method
+                row['path'] = row['path'] or request.path
+                row['url'] = row['url'] or request.url
+                row['user_agent'] = row['user_agent'] or request.headers.get('User-Agent')
+        except Exception:
+            pass
+        return row
+
+    def _ensure_thread(self):
+        if self._thread is not None and self._thread.is_alive():
+            return
+        import threading
+        with self._lock:
+            if self._thread is None or not self._thread.is_alive():
+                self._thread = threading.Thread(target=self._run, name='security-log-writer', daemon=True)
+                self._thread.start()
+
+    def _take_batch(self, block=True):
+        import queue
+        rows = []
+        try:
+            rows.append(self.queue.get(timeout=self.FLUSH_S) if block else self.queue.get_nowait())
+            while len(rows) < self.BATCH:
+                rows.append(self.queue.get_nowait())
+        except queue.Empty:
+            pass
+        return rows
+
+    def _write(self, rows):
+        if not rows:
+            return
+        import sys
+        for attempt in range(3):
+            try:
+                with self.app.app_context():
+                    with db.engine.begin() as conn:
+                        conn.execute(SecurityLog.__table__.insert(), rows)
+                return
+            except Exception as exc:
+                if attempt == 2:
+                    # Not to a logger: that could come straight back here
+                    print(f'[security log] could not write {len(rows)} row(s): {exc}', file=sys.stderr)
+                else:
+                    import time
+                    time.sleep(1 + attempt)
+
+    def _write_and_mark(self, rows):
+        try:
+            self._write(rows)
+        finally:
+            for _ in rows:
+                self.queue.task_done()
+
+    def _run(self):
+        while True:
+            self._write_and_mark(self._take_batch())
+
+    def flush(self, timeout=5.0):
+        """Write whatever is queued now, and wait for a batch the writer thread
+        is part-way through (tests, shutdown)."""
+        import time
+        while True:
+            rows = self._take_batch(block=False)
+            if not rows:
+                break
+            self._write_and_mark(rows)
+        deadline = time.time() + timeout
+        while self.queue.unfinished_tasks and time.time() < deadline:
+            time.sleep(0.01)
+
+
+def install_security_log_handler(app):
+    """Send the 'security' logger to security_logs (once per process)."""
+    import atexit
+    sec = logging.getLogger('security')
+    sec.setLevel(logging.INFO)
+    for h in list(sec.handlers):
+        if isinstance(h, SecurityLogDBHandler):
+            return h
+        if isinstance(h, logging.NullHandler):
+            sec.removeHandler(h)
+    handler = SecurityLogDBHandler(app)
+    sec.addHandler(handler)
+    atexit.register(handler.flush)
+    return handler
