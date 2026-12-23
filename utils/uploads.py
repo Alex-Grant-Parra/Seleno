@@ -232,11 +232,13 @@ class UploadQueue:
 		return self.add_many([path], owner, meta)[0]
 
 	def add_many(self, paths: List[str], owner: str, meta: Optional[Dict[str, Any]] = None,
-			priority: bool = False, metas: Optional[List[Dict[str, Any]]] = None) -> List[Optional[str]]:
+			priority: bool = False, metas: Optional[List[Dict[str, Any]]] = None,
+			sendHeld: bool = False) -> List[Optional[str]]:
 		"""Queue one capture's files together (so its RAW can't start before
 		its JPEG is queued); for each, why not, or None. priority: its
 		JPEG goes ahead of everything queued (a test shot); the RAW still
-		follows upload.raw. metas: a meta for each path, instead of one."""
+		follows upload.raw. metas: a meta for each path, instead of one.
+		sendHeld: send RAWs that upload.raw = on_request would hold."""
 		owner = str(owner or "").strip()
 		if not owner.isdigit():
 			return ["No account id to upload under"] * len(paths)
@@ -255,7 +257,7 @@ class UploadQueue:
 						for e in entries):
 					continue
 				entry = {"path": path, "owner": owner, "kind": kind, "meta": (metas[n] if metas else meta) or {},
-					"state": "held" if kind == "raw" and policy == "on_request" else "waiting",
+					"state": "held" if kind == "raw" and policy == "on_request" and not sendHeld else "waiting",
 					"tries": 0, "refusals": 0, "next_try": 0.0, "added": time.time(), "link": link}
 				if priority and kind != "raw":
 					entry["priority"] = True

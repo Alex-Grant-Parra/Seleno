@@ -318,6 +318,30 @@ class PanelUITests(PanelUIBase):
 		self.assertTrue(setup["api_token"]["secret"])
 		json.dumps(hello)  # all of it must be JSON
 
+	def test_a_failed_hello_is_retried_and_holds_back_item_updates(self) -> None:
+		from unittest import mock
+
+		accept = threading.Event()
+		conn = FakeConn()
+
+		def reply(action: str, fields: Dict[str, Any]) -> Dict[str, Any]:
+			if action == "hello" and not accept.is_set():
+				raise RuntimeError("ESP32 error: Invalid JSON")
+			return {"width": 128, "height": 160} if action in ("hello", "status") else {}
+
+		conn.reply = reply
+		ui = self.panel_ui.PanelUI()
+		with mock.patch.object(self.panel_ui, "HEARTBEAT_S", 0.02):
+			ui.attach(conn)
+			self.assertTrue(wait_for(lambda: len(conn.actions("hello")) >= 2))
+			self.assertFalse(ui.attached.is_set())
+			ui._sent_values = {}
+			ui._push_values()
+			self.assertEqual(conn.actions("set"), [])
+			accept.set()
+			self.assertTrue(ui.attached.wait(3))
+			self.assertTrue(wait_for(lambda: ui._hello_retry_at is None and ui._menus_loaded))
+
 	def test_a_change_runs_the_setter_and_confirms_the_value(self) -> None:
 		self.conn.emit({"event": "ui", "type": "change", "panel": "sky", "item": "ecliptic", "value": False})
 		self.assertTrue(wait_for(lambda: not self.ui.sky_options.ecliptic))

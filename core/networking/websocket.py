@@ -376,6 +376,13 @@ async def _send_status(ws) -> None:
         log.debug("Status push failed: %s", exc)
 
 
+def pushStatus() -> None:
+    """Send a status now (from any thread), if the server is connected."""
+    loop, ws = _loop, _command_ws
+    if loop is not None and ws is not None:
+        asyncio.run_coroutine_threadsafe(_send_status(ws), loop)
+
+
 async def status_push_task():
     """{"type": "status", ...} on the command link every
     server.status_push_s seconds (0: off). At least 15 s apart: the server
@@ -402,6 +409,13 @@ def start_services() -> None:
 
     get_camera_service().start()
     get_upload_queue().start()
+    try:
+        # A plan the last run didn't finish is marked interrupted now
+        from utils.planRunner import getPlanRunner
+
+        getPlanRunner()
+    except Exception as exc:
+        log.warning("Capture plan state not read: %s", exc)
 
     def auto_stopped(message: str) -> None:
         try:
@@ -460,6 +474,13 @@ def cleanup_camera():
 
 def shutdown() -> None:
     """Leave things tidy: state written, camera released, LED off."""
+    try:
+        # First, so the plan isn't recorded as failing when the camera goes
+        from utils.planRunner import getPlanRunner
+
+        getPlanRunner().close()
+    except Exception:
+        pass
     try:
         from utils.telescope_state import flush
 

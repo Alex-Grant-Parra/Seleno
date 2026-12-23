@@ -35,6 +35,7 @@ from utils.log import get_logger
 log = get_logger("panel")
 
 HEARTBEAT_S = 2.0
+HELLO_RETRY_MAX_S = 30.0  # longest wait between retries of a failed hello
 SKY_FAST_S = 1.0    # while the scope moves
 SKY_SLOW_S = 5.0    # while it tracks or sits still
 OFFLINE_WATCH_S = 3.0  # how often config/hotspot.json is checked for offline mode
@@ -65,6 +66,9 @@ class PanelUI:
 		self._stop_queued = threading.Event()
 		self.sky_options = self._load_sky_options()
 		self.attached = threading.Event()
+		self._menus_loaded = False  # the ESP32 accepted the last hello
+		self._hello_failures = 0
+		self._hello_retry_at: Optional[float] = None
 		self._offline_seen: Optional[bool] = None  # offline mode as last applied
 		self._offline_watching = False
 
@@ -127,13 +131,22 @@ class PanelUI:
 			panels=[p.to_json() for p in self._panels],
 		)
 		if reply is None:
+			# The ESP32 may have no Pi tabs now (a hello garbled just after it
+			# rebooted, say). The heartbeat sends it again.
+			self._menus_loaded = False
+			delay = min(HEARTBEAT_S * 2 ** self._hello_failures, HELLO_RETRY_MAX_S)
+			self._hello_failures += 1
+			self._hello_retry_at = time.monotonic() + delay
 			return
+		self._hello_failures = 0
+		self._hello_retry_at = None
 		sent = {f"{p.id}.{i.id}": i.to_json() for p in self._panels for i in p.items}
 		self._sent_values = {key: item.get("value") for key, item in sent.items()}
 		self._sent_visible = {key: item["visible"] for key, item in sent.items() if "visible" in item}
 		self._sent_options = {f"{p.id}.{i.id}": sent[f"{p.id}.{i.id}"].get("options")
 			for p in self._panels for i in p.items if i.options is not None}
 		self._note_reply(reply)
+		self._menus_loaded = True
 		self.attached.set()
 		self._send("tracking", **self._tracking)
 		log.info(f"Front panel attached ({reply.get('width')}x{reply.get('height')})")
@@ -168,7 +181,13 @@ class PanelUI:
 	def _heartbeat_loop(self) -> None:
 		while True:
 			time.sleep(HEARTBEAT_S)
-			if self._conn is None or not self.attached.is_set():
+			if self._conn is None:
+				continue
+			retry_at = self._hello_retry_at
+			if retry_at is not None and time.monotonic() >= retry_at:
+				self._hello_retry_at = None  # _hello sets it again if this fails
+				self._post("hello", self._hello)
+			if not self.attached.is_set():
 				continue
 			reply = self._send("status", **self._status_fields())
 			if reply is None:
@@ -179,6 +198,8 @@ class PanelUI:
 			self._push_values()
 
 	def _push_values(self) -> None:
+		if not self._menus_loaded:
+			return  # the ESP32 would refuse items it doesn't have
 		changed: Dict[str, Any] = {}
 		for panel in self._panels:
 			for item in panel.items:

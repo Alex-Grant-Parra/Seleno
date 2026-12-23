@@ -825,6 +825,47 @@ def getPlanets():
     return {"planets": ephemeris.positions(clock.now(), _site())}
 
 
+# --- capture plans ----------------------------------------------------------------------
+# utils/planRunner.py: every one of these replies at once; the plan runs on.
+
+def startCapturePlan(plan=None):
+    """Run a list of steps in the background (the server's capture plan)."""
+    from utils.planRunner import getPlanRunner
+
+    return getPlanRunner().start(plan)
+
+
+def getCapturePlanStatus(planId=None):
+    from utils.planRunner import getPlanRunner
+
+    return getPlanRunner().getStatus(planId)
+
+
+def pauseCapturePlan():
+    from utils.planRunner import getPlanRunner
+
+    return getPlanRunner().pause()
+
+
+def resumeCapturePlan():
+    """Carry on after a pause, or say the scope cover is fitted."""
+    from utils.planRunner import getPlanRunner
+
+    return getPlanRunner().resume()
+
+
+def skipCaptureStep():
+    from utils.planRunner import getPlanRunner
+
+    return getPlanRunner().skip()
+
+
+def stopCapturePlan():
+    from utils.planRunner import getPlanRunner
+
+    return getPlanRunner().stop()
+
+
 # --- the client as a whole ------------------------------------------------------------
 
 def getClientStatus():
@@ -894,6 +935,13 @@ function_map = {
     "startPhotoSequence": startPhotoSequence,
     "stopPhotoSequence": stopPhotoSequence,
     "getPhotoSequenceStatus": getPhotoSequenceStatus,
+    # Capture plans
+    "startCapturePlan": startCapturePlan,
+    "getCapturePlanStatus": getCapturePlanStatus,
+    "pauseCapturePlan": pauseCapturePlan,
+    "resumeCapturePlan": resumeCapturePlan,
+    "skipCaptureStep": skipCaptureStep,
+    "stopCapturePlan": stopCapturePlan,
     # Uploads
     "getUploadQueue": getUploadQueue,
     "uploadPending": uploadPending,
@@ -963,4 +1011,4 @@ function_map = {
 # Commands that stop things run at once, even while another command is
 # still running (core/networking/websocket.py).
 PRIORITY_FUNCTIONS = {"stopTracking", "espStop", "espEstop", "stopLiveView", "stopRecording",
-    "stopPhotoSequence"}
+    "stopPhotoSequence", "pauseCapturePlan", "resumeCapturePlan", "skipCaptureStep", "stopCapturePlan"}

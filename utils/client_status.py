@@ -92,6 +92,11 @@ def collect() -> Dict[str, Any]:
 
 		return get_panel_ui().photo_run.status()
 
+	def plan() -> Optional[Dict[str, Any]]:
+		from utils.planRunner import getPlanRunner
+
+		return getPlanRunner().statusPart()
+
 	def solve() -> Optional[Dict[str, Any]]:
 		from utils.plate_solve import last_solve
 
@@ -103,6 +108,7 @@ def collect() -> Dict[str, Any]:
 		"site": _or_none(site_part),
 		"dead_zones": _or_none(dead_zones_part),
 		"solve": _or_none(solve),
+		"plan": _or_none(plan),
 		"tracking": _part(tracking_part),
 		"camera": _part(camera_part),
 		"liveview": _part(lambda: get_live_stream().stats()),
